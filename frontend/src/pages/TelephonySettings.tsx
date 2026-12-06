@@ -1,25 +1,45 @@
 import { useState, useEffect } from 'react';
 import type { SystemSettings } from '../types';
-import { getSettings, updateSettings, checkHealth } from '../services/api';
+import { getSettings, updateSettings, checkHealth, getProviderStatus } from '../services/api';
 
 export default function TelephonySettings() {
   const [settings, setSettings] = useState<SystemSettings | null>(null);
   const [health, setHealth] = useState<any>(null);
+  const [providerStatus, setProviderStatus] = useState<any>(null);
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    getSettings().then(setSettings).catch(() => {});
-    checkHealth().then(setHealth).catch(() => {});
+    Promise.all([getSettings(), checkHealth(), getProviderStatus()])
+      .then(([s, h, p]) => {
+        setSettings(s);
+        setHealth(h);
+        setProviderStatus(p);
+      })
+      .catch((err) => {
+        setError(err?.message || 'Failed to load telephony configuration');
+      });
   }, []);
 
   const handleSave = async () => {
     if (!settings) return;
-    await updateSettings(settings);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2500);
+    try {
+      setError(null);
+      await updateSettings(settings);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to save settings');
+    }
   };
 
-  if (!settings) return null;
+  if (!settings) {
+    return (
+      <div className="p-6 max-w-5xl mx-auto text-xs text-slate-400">
+        {error ? `⚠️ ${error}` : 'Loading telephony settings...'}
+      </div>
+    );
+  }
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
 
@@ -28,9 +48,9 @@ export default function TelephonySettings() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-white tracking-tight">Google AI & Free Call Setup</h2>
+          <h2 className="text-2xl font-bold text-white tracking-tight">Telephony, Google AI & Webhook Settings</h2>
           <p className="text-sm text-slate-400 mt-0.5">
-            100% Free Google Gemini AI + Google Web Speech + Supabase + Android Webhook (no third-party paid telephony)
+            Provider-independent call routing status, Google Gemini AI, Supabase, and webhook endpoints
           </p>
         </div>
 
@@ -42,58 +62,69 @@ export default function TelephonySettings() {
         </button>
       </div>
 
+      {error && (
+        <div className="p-3 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs">
+          ⚠️ {error}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Google Free API & System Status */}
+        {/* Provider Connection Status */}
         <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-4">
           <div className="flex items-center justify-between">
-            <h3 className="text-base font-semibold text-white">Free Google API Stack</h3>
+            <h3 className="text-base font-semibold text-white">Provider Connection Status</h3>
             <span className="text-xs text-emerald-400 bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-800/40">
-              Free Tier Active
+              {providerStatus?.activeProvider || 'google-web-android'}
             </span>
           </div>
 
-          <div className="space-y-3 text-xs">
+          <div className="space-y-2.5 text-xs">
             <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between">
-              <span className="text-slate-300 font-medium">Google Gemini API</span>
+              <span className="text-slate-300 font-medium">Google Gemini AI (Backend)</span>
               <span className={health?.geminiConfigured ? 'text-emerald-400 font-semibold' : 'text-amber-400 font-semibold'}>
-                {health?.geminiConfigured ? 'Configured in Server Env' : 'Missing GEMINI_API_KEY'}
+                {health?.geminiConfigured ? 'Connected' : 'Missing GEMINI_API_KEY'}
               </span>
             </div>
 
             <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between">
-              <span className="text-slate-300 font-medium">Database Storage</span>
+              <span className="text-slate-300 font-medium">Supabase Database</span>
               <span className="text-cyan-400 font-semibold uppercase">
-                {health?.database || 'Checking...'}
+                {health?.database || 'supabase'}
               </span>
             </div>
 
             <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between">
-              <span className="text-slate-300 font-medium">Google Chrome / Android Speech</span>
-              <span className="text-emerald-400 font-semibold">Built-in (Free)</span>
+              <span className="text-slate-300 font-medium">Google Web Speech & Gemini Audio</span>
+              <span className="text-emerald-400 font-semibold">Active (Free)</span>
+            </div>
+
+            <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between">
+              <span className="text-slate-300 font-medium">Cellular SIM / Exotel / SIP Carrier</span>
+              <span className={providerStatus?.exotelConfigured || providerStatus?.sipConfigured ? 'text-emerald-400 font-semibold' : 'text-amber-400 font-semibold'}>
+                {providerStatus?.exotelConfigured
+                  ? 'Exotel Configured'
+                  : providerStatus?.sipConfigured
+                  ? 'SIP Configured'
+                  : 'External Carrier Required for SIM Calls'}
+              </span>
             </div>
 
             <div className="p-3.5 rounded-lg bg-cyan-950/20 border border-cyan-800/30 text-slate-300 leading-relaxed space-y-1.5">
-              <strong className="text-cyan-400 block">How it works without third-party services:</strong>
+              <strong className="text-cyan-400 block">Important Note for Real SIM Calls:</strong>
               <p>
-                1. <strong>Google Gemini API</strong> handles English, Hindi & Hinglish replies, audio understanding (<code className="text-cyan-300">/audio-turn</code>), and post-call summaries.
-              </p>
-              <p>
-                2. <strong>Google Web Speech API</strong> (Chrome/Android) handles live voice input & spoken replies for free.
-              </p>
-              <p>
-                3. <strong>Android Automation (MacroDroid/Tasker)</strong> can call the missed-call webhook below when you reject or miss a call and auto-reply with an SMS containing your assistant link.
+                A browser app cannot intercept ordinary SIM calls by itself. To answer live cellular calls, either configure an Android missed-call automation calling <code className="text-cyan-300">/api/calls/webhook/missed</code> or connect a cloud telephony DID (Exotel / SIP) to <code className="text-cyan-300">/api/calls/webhook/incoming</code>.
               </p>
             </div>
           </div>
         </div>
 
-        {/* Webhook URLs & Notification Email */}
+        {/* Webhook URLs & Alert Preferences */}
         <div className="space-y-6">
           <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
-            <h3 className="text-sm font-semibold text-white">Your Live Webhook URLs</h3>
+            <h3 className="text-sm font-semibold text-white">Live Webhook Endpoints</h3>
             <div className="space-y-2 text-xs">
               <div>
-                <span className="text-slate-400 block text-[11px]">Incoming Call Webhook (POST JSON):</span>
+                <span className="text-slate-400 block text-[11px]">Incoming Call Webhook (GET/POST):</span>
                 <code className="block p-2 rounded bg-slate-950 text-cyan-400 border border-slate-800 break-all select-all mt-0.5 font-mono">
                   {origin}/api/calls/webhook/incoming
                 </code>
@@ -105,7 +136,7 @@ export default function TelephonySettings() {
                 </code>
               </div>
               <div>
-                <span className="text-slate-400 block text-[11px]">Direct Audio Turn via Google Gemini (POST):</span>
+                <span className="text-slate-400 block text-[11px]">Gemini Audio Turn Endpoint (POST):</span>
                 <code className="block p-2 rounded bg-slate-950 text-slate-300 border border-slate-800 break-all select-all mt-0.5 font-mono">
                   {origin}/api/calls/:id/audio-turn
                 </code>
@@ -122,7 +153,7 @@ export default function TelephonySettings() {
           <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
             <h3 className="text-sm font-semibold text-white">Owner Alert Preferences</h3>
             <div className="text-xs">
-              <label className="block text-slate-300 font-medium mb-1">Owner Notification Label / Email</label>
+              <label className="block text-slate-300 font-medium mb-1">Owner Notification Email Label</label>
               <input
                 type="email"
                 placeholder="aditya@gmail.com"

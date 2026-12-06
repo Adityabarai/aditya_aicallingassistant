@@ -5,6 +5,7 @@ import {
   getCallBySid,
   createCall,
   updateCallById,
+  deleteCallById,
   createTask,
   getAllSettings,
   findContactByPhone,
@@ -16,6 +17,7 @@ import {
   analyzeAndSummarizeCall,
 } from '../services/aiCallEngine.js';
 import { sendNotification } from '../services/notificationService.js';
+import { sanitizeString, verifyWebhookSignature } from '../middleware/security.js';
 
 const router = Router();
 
@@ -120,6 +122,12 @@ router.get('/live', async (_req, res) => {
   res.json(live);
 });
 
+// ── GET /api/calls/provider/status ─────────────────────────────────────────
+router.get('/provider/status', async (_req, res) => {
+  const status = await telephonyAdapter.getProviderStatus();
+  res.json(status);
+});
+
 // ── GET /api/calls/:id ─────────────────────────────────────────────────────
 router.get('/:id', async (req, res) => {
   const row = await getCallById(req.params.id);
@@ -127,36 +135,53 @@ router.get('/:id', async (req, res) => {
   res.json(row);
 });
 
+// ── DELETE /api/calls/:id ──────────────────────────────────────────────────
+router.delete('/:id', async (req, res) => {
+  const row = await getCallById(req.params.id);
+  if (!row) return res.status(404).json({ error: 'Call record not found' });
+  await telephonyAdapter.terminateCall(row.call_sid);
+  await deleteCallById(req.params.id);
+  res.json({ success: true });
+});
+
 // ── POST /api/calls/simulate-incoming (Web / Test Incoming Call) ───────────
 router.post('/simulate-incoming', async (req, res) => {
-  const { fromNumber = '+91 9876543211' } = req.body || {};
+  const fromNumber = sanitizeString(req.body?.fromNumber || '+91 9000000000', 30);
+  const callerName = sanitizeString(req.body?.callerName || 'Test Caller', 80);
   const settings = await getAllSettings();
   const callSid = `SIM_${Date.now()}`;
 
   const result = await telephonyAdapter.processIncomingCall({
     callSid,
     fromNumber,
-    toNumber: settings.owner_phone_number || '+91 9876543210',
+    toNumber: settings.owner_phone_number || '+91 9696747984',
+    callerName,
     provider: 'simulator',
   });
 
   res.json({
     ...result,
-    message: 'Call session initialized with Google Gemini AI.',
+    message: 'Simulated call session initialized with Google Gemini AI.',
   });
 });
 
 // ── POST /api/calls/:id/turn (Live text/speech-recognition turn) ───────────
 router.post('/:id/turn', async (req, res) => {
-  const { text } = req.body || {};
+  const text = sanitizeString(req.body?.text, 2000);
   if (!text) return res.status(400).json({ error: 'text is required' });
 
   const callRecord = await getCallById(req.params.id);
   if (!callRecord) return res.status(404).json({ error: 'Call record not found' });
 
+  const contact = await findContactByPhone(callRecord.from_number);
   const history = Array.isArray(callRecord.transcript) ? callRecord.transcript : [];
   const replyText = await generateCallTurn(
-    { callerPhone: callRecord.from_number, callerName: callRecord.caller_name },
+    {
+      callerPhone: callRecord.from_number,
+      callerName: callRecord.caller_name,
+      callerRelationship: contact?.relationship || 'Unknown',
+      callerNotes: contact?.notes || '',
+    },
     [...history, { role: 'user', text, timestamp: new Date().toISOString() }]
   );
 
@@ -167,14 +192,22 @@ router.post('/:id/turn', async (req, res) => {
 // ── POST /api/calls/:id/audio-turn (Direct Audio via Google Gemini) ────────
 router.post('/:id/audio-turn', async (req, res) => {
   const { audioBase64, mimeType = 'audio/webm' } = req.body || {};
-  if (!audioBase64) return res.status(400).json({ error: 'audioBase64 is required' });
+  if (!audioBase64 || typeof audioBase64 !== 'string') {
+    return res.status(400).json({ error: 'audioBase64 is required' });
+  }
 
   const callRecord = await getCallById(req.params.id);
   if (!callRecord) return res.status(404).json({ error: 'Call record not found' });
 
+  const contact = await findContactByPhone(callRecord.from_number);
   const history = Array.isArray(callRecord.transcript) ? callRecord.transcript : [];
   const { transcriptText, replyText } = await processAudioTurnWithGemini(
-    { callerPhone: callRecord.from_number, callerName: callRecord.caller_name },
+    {
+      callerPhone: callRecord.from_number,
+      callerName: callRecord.caller_name,
+      callerRelationship: contact?.relationship || 'Unknown',
+      callerNotes: contact?.notes || '',
+    },
     history,
     audioBase64,
     mimeType
@@ -199,43 +232,65 @@ router.post('/:id/transfer', async (req, res) => {
   if (!callRecord) return res.status(404).json({ error: 'Call record not found' });
 
   const settings = await getAllSettings();
-  const forwarding = settings.forwarding_number || settings.owner_phone_number || '+91 9876543210';
+  const forwarding = settings.forwarding_number || settings.owner_phone_number || '+91 9696747984';
   const result = await telephonyAdapter.transferCall(callRecord.call_sid, forwarding);
+  if (result.success) {
+    await updateCallById(callRecord.id, { status: 'forwarded' });
+  }
   res.json(result);
 });
 
-// ── GENERIC & FREE ANDROID WEBHOOKS ────────────────────────────────────────
-router.post('/webhook/incoming', async (req, res) => {
+// ── PROVIDER-INDEPENDENT & ANDROID WEBHOOKS ────────────────────────────────
+async function handleIncomingWebhook(req, res) {
   const payload = { ...(req.query || {}), ...(req.body || {}) };
+  const fromNumber = sanitizeString(payload.From || payload.CallFrom || payload.fromNumber || '', 30);
+  if (!fromNumber) {
+    return res.status(400).json({ error: 'Caller phone number (From / fromNumber) is required' });
+  }
+
   const result = await telephonyAdapter.processIncomingCall({
-    callSid: payload.CallSid || payload.callSid,
-    fromNumber: payload.From || payload.fromNumber || 'Unknown',
-    toNumber: payload.To || payload.toNumber,
-    provider: 'android',
+    callSid: sanitizeString(payload.CallSid || payload.callSid || '', 80) || undefined,
+    fromNumber,
+    toNumber: sanitizeString(payload.To || payload.CallTo || payload.toNumber || '', 30) || undefined,
+    callerName: sanitizeString(payload.callerName || '', 80) || undefined,
+    provider: sanitizeString(payload.provider || 'webhook', 30),
   });
+
+  if (req.query.format === 'xml' || (req.headers.accept && req.headers.accept.includes('application/xml'))) {
+    res.type('application/xml');
+    if (result.action === 'reject') return res.send('<Response><Hangup/></Response>');
+    if (result.action === 'forward') return res.send(`<Response><Dial>${result.forwardTo}</Dial></Response>`);
+    return res.send(`<Response><Say>${result.greeting}</Say></Response>`);
+  }
+
   res.json(result);
-});
+}
 
-router.post('/webhook/status', async (req, res) => {
+router.get('/webhook/incoming', verifyWebhookSignature, handleIncomingWebhook);
+router.post('/webhook/incoming', verifyWebhookSignature, handleIncomingWebhook);
+
+router.post('/webhook/status', verifyWebhookSignature, async (req, res) => {
   const { CallSid, Status, CallStatus, CallDuration } = { ...(req.query || {}), ...(req.body || {}) };
-  const effectiveStatus = CallStatus || Status || 'completed';
-  const duration = parseInt(CallDuration || '0', 10);
+  const effectiveStatus = sanitizeString(CallStatus || Status || 'completed', 30);
+  const duration = parseInt(CallDuration || '0', 10) || 0;
 
-  if (CallSid) {
-    await telephonyAdapter.updateCallStatus(CallSid, effectiveStatus, duration);
-    if (['completed', 'busy', 'no-answer', 'failed'].includes(effectiveStatus)) {
-      const existing = await getCallBySid(CallSid);
-      if (existing && !existing.summary) {
-        await finalizeAndSummarizeCall(existing);
-      }
+  if (!CallSid) return res.status(400).json({ error: 'CallSid is required' });
+
+  await telephonyAdapter.updateCallStatus(CallSid, effectiveStatus, duration);
+  if (['completed', 'busy', 'no-answer', 'failed'].includes(effectiveStatus)) {
+    const existing = await getCallBySid(CallSid);
+    if (existing && !existing.summary) {
+      await finalizeAndSummarizeCall(existing);
     }
   }
 
   res.json({ received: true });
 });
 
-router.post('/webhook/missed', async (req, res) => {
-  const { fromNumber = 'Unknown', callerName, reason = 'Unanswered / Busy on Android' } = req.body || {};
+router.post('/webhook/missed', verifyWebhookSignature, async (req, res) => {
+  const fromNumber = sanitizeString(req.body?.fromNumber || 'Unknown', 30);
+  const callerName = sanitizeString(req.body?.callerName || '', 80);
+  const reason = sanitizeString(req.body?.reason || 'Unanswered / Busy on Android', 200);
   const settings = await getAllSettings();
   const contact = await findContactByPhone(fromNumber);
   const resolvedName = callerName || contact?.name || 'Unknown Caller';
@@ -244,7 +299,7 @@ router.post('/webhook/missed', async (req, res) => {
     call_sid: `MISSED_${Date.now()}`,
     direction: 'incoming',
     from_number: fromNumber,
-    to_number: settings.owner_phone_number || '+91 9876543210',
+    to_number: settings.owner_phone_number || '+91 9696747984',
     contact_id: contact?.id || null,
     caller_name: resolvedName,
     status: 'missed',

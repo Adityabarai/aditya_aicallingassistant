@@ -3,6 +3,9 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
+export const DEFAULT_INTRODUCTION =
+  'Hello! Namaste! Aapne Aditya ko call kiya hai. Aditya filhaal available nahi hain, lekin main unka personal AI Calling Assistant hoon.\n\nBatayiye, aap kaun bol rahe hain aur kis silsile mein call kiya hai? Main aapka message Aditya tak pahuncha dunga. Dhanyavaad!';
+
 const INITIAL_SETTINGS = {
   owner_name: 'Aditya',
   owner_phone_number: '+91 9696747984',
@@ -12,8 +15,7 @@ const INITIAL_SETTINGS = {
   auto_answer_delay_seconds: '5',
   forwarding_number: '+91 9696747984',
   preferred_language: 'Hinglish',
-  introduction_greeting:
-    'Namaste! Aapne Aditya ko call kiya hai. Aditya abhi available nahi hain, main unka AI Calling Assistant baat kar raha hoon. Batayiye, main aapka kya message Aditya tak pahuncha doon?',
+  introduction_greeting: DEFAULT_INTRODUCTION,
   working_hours_start: '09:30',
   working_hours_end: '19:00',
   urgency_transfer_enabled: 'true',
@@ -109,7 +111,6 @@ export async function initDatabase() {
     });
   }
 
-  console.log('✅ Database mode: Supabase PostgreSQL connected');
   return { mode: 'supabase' };
 }
 
@@ -253,6 +254,10 @@ export async function updateCallBySid(callSid, fields) {
     body: cleanFields,
     headers: { Prefer: 'return=minimal' },
   });
+}
+
+export async function deleteCallById(id) {
+  await supabaseRequest(`calls?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 // ── Notifications ────────────────────────────────────────────────────────────

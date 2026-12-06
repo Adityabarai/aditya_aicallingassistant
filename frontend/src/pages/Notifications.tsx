@@ -5,13 +5,20 @@ import { Icons } from '../components/Icons';
 
 export default function Notifications() {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const loadNotifications = () => {
+    setLoading(true);
+    setError(null);
     getNotifications()
       .then((data) => {
         if (Array.isArray(data)) setNotifications(data);
       })
-      .catch(() => {});
+      .catch((err) => {
+        setError(err?.message || 'Failed to load notifications');
+      })
+      .finally(() => setLoading(false));
   };
 
   useEffect(() => {
@@ -19,18 +26,31 @@ export default function Notifications() {
   }, []);
 
   const handleMarkRead = async (id: number) => {
-    await markNotificationRead(id);
-    loadNotifications();
+    try {
+      await markNotificationRead(id);
+      loadNotifications();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to mark notification as read');
+    }
   };
 
   const handleMarkAllRead = async () => {
-    await markAllNotificationsRead();
-    loadNotifications();
+    try {
+      await markAllNotificationsRead();
+      loadNotifications();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to mark all read');
+    }
   };
 
   const handleDelete = async (id: number) => {
-    await deleteNotification(id);
-    loadNotifications();
+    if (!window.confirm('Delete this notification?')) return;
+    try {
+      await deleteNotification(id);
+      loadNotifications();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to delete notification');
+    }
   };
 
   return (
@@ -50,16 +70,27 @@ export default function Notifications() {
         <div className="flex items-center gap-3">
           <button
             onClick={handleMarkAllRead}
-            className="hud-panel px-4 py-1.5 font-mono-tech text-xs text-cyan-300 hover:text-white hover:bg-[#00f0ff]/10 transition-all border-[#00f0ff]/30"
+            disabled={notifications.length === 0}
+            className="hud-panel px-4 py-1.5 font-mono-tech text-xs text-cyan-300 hover:text-white hover:bg-[#00f0ff]/10 transition-all border-[#00f0ff]/30 disabled:opacity-40"
           >
             MARK ALL AS READ
           </button>
         </div>
       </div>
 
+      {error && (
+        <div className="p-3 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs">
+          ⚠️ {error}
+        </div>
+      )}
+
       {/* Notifications List */}
       <div className="space-y-3">
-        {notifications.length === 0 ? (
+        {loading && notifications.length === 0 ? (
+          <div className="hud-panel p-16 text-center text-cyan-400 font-mono-tech text-xs border-[#00f0ff]/15 animate-pulse">
+            // LOADING NOTIFICATIONS...
+          </div>
+        ) : notifications.length === 0 ? (
           <div className="hud-panel p-16 text-center text-slate-500 font-mono-tech text-xs border-[#00f0ff]/15">
             // NO ACTIVE NOTIFICATIONS. ALL INCOMING CALLS ACKNOWLEDGED.
           </div>
@@ -136,4 +167,3 @@ export default function Notifications() {
     </div>
   );
 }
-

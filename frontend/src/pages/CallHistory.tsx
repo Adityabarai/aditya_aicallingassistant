@@ -1,14 +1,19 @@
 import { useState, useEffect } from 'react';
 import type { CallRecord } from '../types';
-import { getCalls } from '../services/api';
+import { getCalls, deleteCall } from '../services/api';
+import { Icons } from '../components/Icons';
 
 export default function CallHistory() {
   const [calls, setCalls] = useState<CallRecord[]>([]);
   const [search, setSearch] = useState('');
   const [urgencyFilter, setUrgencyFilter] = useState('all');
   const [selectedCall, setSelectedCall] = useState<CallRecord | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const loadCalls = () => {
+    setLoading(true);
+    setError(null);
     getCalls({
       search: search.trim() || undefined,
       urgency: urgencyFilter !== 'all' ? urgencyFilter : undefined,
@@ -16,12 +21,27 @@ export default function CallHistory() {
       .then((data) => {
         if (Array.isArray(data)) setCalls(data);
       })
-      .catch(() => {});
+      .catch((err) => {
+        setError(err?.message || 'Failed to load call history');
+      })
+      .finally(() => setLoading(false));
   };
 
   useEffect(() => {
     loadCalls();
   }, [search, urgencyFilter]);
+
+  const handleDeleteCall = async (id: number, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    if (!window.confirm('Delete this call record permanently?')) return;
+    try {
+      await deleteCall(id);
+      if (selectedCall?.id === id) setSelectedCall(null);
+      loadCalls();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to delete call record');
+    }
+  };
 
   return (
     <div className="p-6 space-y-6 max-w-6xl mx-auto">
@@ -42,6 +62,13 @@ export default function CallHistory() {
           <span className="text-[#00f0ff] font-bold">{calls.length}</span>
         </div>
       </div>
+
+      {error && (
+        <div className="p-3 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs flex items-center justify-between">
+          <span>⚠️ {error}</span>
+          <button onClick={loadCalls} className="underline font-semibold">Retry</button>
+        </div>
+      )}
 
       {/* Filter & Search Bar */}
       <div className="hud-panel p-4 flex flex-col sm:flex-row gap-3 border-[#00f0ff]/20">
@@ -70,16 +97,21 @@ export default function CallHistory() {
 
           <button
             onClick={loadCalls}
-            className="hud-panel px-4 py-2 rounded-lg font-mono-tech text-xs font-bold text-[#00f0ff] hover:bg-[#00f0ff]/10"
+            disabled={loading}
+            className="hud-panel px-4 py-2 rounded-lg font-mono-tech text-xs font-bold text-[#00f0ff] hover:bg-[#00f0ff]/10 disabled:opacity-50"
           >
-            REFRESH
+            {loading ? 'LOADING...' : 'REFRESH'}
           </button>
         </div>
       </div>
 
       {/* Calls List */}
       <div className="space-y-3">
-        {calls.length === 0 ? (
+        {loading && calls.length === 0 ? (
+          <div className="hud-panel p-16 text-center text-cyan-400 font-mono-tech text-xs border-[#00f0ff]/15 animate-pulse">
+            // LOADING CALL ARCHIVE...
+          </div>
+        ) : calls.length === 0 ? (
           <div className="hud-panel p-16 text-center text-slate-500 font-mono-tech text-xs border-[#00f0ff]/15">
             // NO MATCHING CALL RECORDS LOCATED IN DATABASE ARCHIVE.
           </div>
@@ -92,7 +124,7 @@ export default function CallHistory() {
             >
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div className="space-y-1">
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 flex-wrap">
                     <span className="font-rajdhani font-bold text-base text-slate-100 group-hover:text-[#00f0ff]">
                       {call.caller_name || 'Unknown Caller'}
                     </span>
@@ -115,16 +147,25 @@ export default function CallHistory() {
                   </p>
                 </div>
 
-                <div className="text-right flex-shrink-0 font-mono-tech text-xs space-y-1">
-                  <div className="text-slate-400">{new Date(call.created_at).toLocaleString()}</div>
-                  <div className="text-slate-500">
-                    DURATION: <strong className="text-slate-300">{call.duration_seconds || 0}s</strong> |{' '}
-                    {call.callback_requested ? (
-                      <span className="text-amber-400 font-bold">CALLBACK REQ</span>
-                    ) : (
-                      'NO CALLBACK'
-                    )}
+                <div className="flex items-center gap-3 flex-shrink-0">
+                  <div className="text-right font-mono-tech text-xs space-y-1">
+                    <div className="text-slate-400">{new Date(call.created_at).toLocaleString()}</div>
+                    <div className="text-slate-500">
+                      DURATION: <strong className="text-slate-300">{call.duration_seconds || 0}s</strong> |{' '}
+                      {call.callback_requested ? (
+                        <span className="text-amber-400 font-bold">CALLBACK REQ</span>
+                      ) : (
+                        'NO CALLBACK'
+                      )}
+                    </div>
                   </div>
+                  <button
+                    onClick={(e) => handleDeleteCall(call.id, e)}
+                    className="hud-panel p-2 text-rose-400 hover:bg-rose-500/20 border-rose-500/30"
+                    title="Delete call record"
+                  >
+                    <Icons.Trash className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
             </div>
@@ -146,12 +187,20 @@ export default function CallHistory() {
                   {selectedCall.caller_name} ({selectedCall.from_number})
                 </span>
               </div>
-              <button
-                onClick={() => setSelectedCall(null)}
-                className="hud-panel px-3 py-1 font-mono-tech text-xs text-slate-400 hover:text-white"
-              >
-                ✕ CLOSE
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => handleDeleteCall(selectedCall.id)}
+                  className="hud-panel px-3 py-1 font-mono-tech text-xs text-rose-400 hover:bg-rose-500/20 border-rose-500/30"
+                >
+                  DELETE
+                </button>
+                <button
+                  onClick={() => setSelectedCall(null)}
+                  className="hud-panel px-3 py-1 font-mono-tech text-xs text-slate-400 hover:text-white"
+                >
+                  ✕ CLOSE
+                </button>
+              </div>
             </div>
 
             {/* Modal Body */}

@@ -19,13 +19,16 @@ export default function Contacts() {
     notes: '',
   });
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const load = () => {
-    getContacts()
-      .then((data) => {
-        if (Array.isArray(data)) setContacts(data);
-      })
-      .catch(() => {});
+  const load = async () => {
+    try {
+      setError(null);
+      const data = await getContacts();
+      if (Array.isArray(data)) setContacts(data);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to load contacts');
+    }
   };
 
   useEffect(() => {
@@ -33,22 +36,45 @@ export default function Contacts() {
   }, []);
 
   const handleAdd = async () => {
-    if (!form.name.trim() || !form.phone.trim()) return;
+    if (!form.name.trim() || !form.phone.trim()) {
+      setError('Full name and phone number are required.');
+      return;
+    }
+    const digits = form.phone.replace(/[^0-9]/g, '');
+    if (digits.length < 7 || digits.length > 15) {
+      setError('Please enter a valid phone number (7–15 digits).');
+      return;
+    }
     setLoading(true);
-    await createContact(form).catch(() => {});
-    setForm({ name: '', phone: '', email: '', relationship: 'General', notes: '' });
-    await load();
-    setLoading(false);
+    setError(null);
+    try {
+      await createContact(form);
+      setForm({ name: '', phone: '', email: '', relationship: 'General', notes: '' });
+      await load();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to register contact');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleToggleBlock = async (c: Contact) => {
-    await updateContact(c.id, { is_blocked: !c.is_blocked });
-    await load();
+    try {
+      await updateContact(c.id, { is_blocked: !c.is_blocked });
+      await load();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to update contact');
+    }
   };
 
   const handleDelete = async (id: number) => {
-    await deleteContact(id).catch(() => {});
-    await load();
+    if (!window.confirm('Remove this contact from your directory?')) return;
+    try {
+      await deleteContact(id);
+      await load();
+    } catch (err: any) {
+      setError(err?.message || 'Failed to delete contact');
+    }
   };
 
   const relationshipColors: Record<ContactRelationship, string> = {
@@ -80,6 +106,12 @@ export default function Contacts() {
         </div>
       </div>
 
+      {error && (
+        <div className="p-3 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs">
+          ⚠️ {error}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Add Contact Card */}
         <div className="lg:col-span-5 hud-panel hud-corner p-6 space-y-4 border-[#00f0ff]/25 h-fit">
@@ -87,7 +119,7 @@ export default function Contacts() {
             <span className="font-orbitron text-xs font-bold uppercase text-slate-200">
               REGISTER NEW CONTACT
             </span>
-            <span className="font-mono-tech text-[10px] text-cyan-400">ENCRYPTED</span>
+            <span className="font-mono-tech text-[10px] text-cyan-400">SUPABASE SYNC</span>
           </div>
 
           <div className="space-y-3">
@@ -157,63 +189,69 @@ export default function Contacts() {
             disabled={loading || !form.name.trim() || !form.phone.trim()}
             className="w-full hud-panel py-2.5 rounded-lg font-orbitron font-bold text-xs uppercase tracking-wider text-[#00f0ff] hover:bg-[#00f0ff] hover:text-black transition-all border-[#00f0ff]/40 shadow-[0_0_15px_rgba(0,240,255,0.2)] disabled:opacity-40"
           >
-            REGISTER CONTACT
+            {loading ? 'SAVING...' : 'REGISTER CONTACT'}
           </button>
         </div>
 
         {/* Contacts Grid */}
         <div className="lg:col-span-7 space-y-3">
-          {contacts.map((c) => (
-            <div
-              key={c.id}
-              className={`hud-panel p-4 flex items-center justify-between border transition-all ${
-                c.is_blocked ? 'border-rose-500/30 bg-rose-950/10' : 'border-[#00f0ff]/20 hover:border-[#00f0ff]/50'
-              }`}
-            >
-              <div className="flex items-center gap-3.5">
-                <div className="w-10 h-10 rounded-lg bg-[#00f0ff]/10 border border-[#00f0ff]/30 flex items-center justify-center font-orbitron font-bold text-sm text-[#00f0ff]">
-                  {c.name.slice(0, 2).toUpperCase()}
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h4 className="font-rajdhani font-bold text-base text-slate-100">{c.name}</h4>
-                    <span className={`text-[10px] font-mono-tech px-2 py-0.5 rounded border ${relationshipColors[c.relationship] || relationshipColors.General}`}>
-                      {c.relationship}
-                    </span>
-                    {c.is_blocked && (
-                      <span className="text-[10px] font-mono-tech px-2 py-0.5 rounded bg-rose-500 text-white font-bold">
-                        BLOCKED
-                      </span>
-                    )}
-                  </div>
-                  <div className="font-mono-tech text-xs text-slate-400 flex items-center gap-3 mt-0.5">
-                    <span className="text-cyan-300">{c.phone}</span>
-                    {c.email && <span>{c.email}</span>}
-                  </div>
-                  {c.notes && <p className="font-rajdhani text-xs text-slate-400 mt-1">{c.notes}</p>}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => handleToggleBlock(c)}
-                  className={`hud-panel px-2.5 py-1 text-xs font-mono-tech transition-colors ${
-                    c.is_blocked ? 'text-emerald-400 border-emerald-500/40' : 'text-amber-400 border-amber-500/40'
-                  }`}
-                >
-                  {c.is_blocked ? 'UNBLOCK' : 'BLOCK'}
-                </button>
-
-                <button
-                  onClick={() => handleDelete(c.id)}
-                  className="hud-panel p-2 text-rose-400 hover:bg-rose-500/20 border-rose-500/30"
-                  title="Purge"
-                >
-                  <Icons.Trash className="w-4 h-4" />
-                </button>
-              </div>
+          {contacts.length === 0 ? (
+            <div className="hud-panel p-12 text-center text-slate-500 font-mono-tech text-xs border-[#00f0ff]/15">
+              // NO CONTACTS REGISTERED YET. ADD CONTACTS SO JARVIS RECOGNIZES CALLERS.
             </div>
-          ))}
+          ) : (
+            contacts.map((c) => (
+              <div
+                key={c.id}
+                className={`hud-panel p-4 flex items-center justify-between border transition-all ${
+                  c.is_blocked ? 'border-rose-500/30 bg-rose-950/10' : 'border-[#00f0ff]/20 hover:border-[#00f0ff]/50'
+                }`}
+              >
+                <div className="flex items-center gap-3.5">
+                  <div className="w-10 h-10 rounded-lg bg-[#00f0ff]/10 border border-[#00f0ff]/30 flex items-center justify-center font-orbitron font-bold text-sm text-[#00f0ff]">
+                    {c.name.slice(0, 2).toUpperCase()}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="font-rajdhani font-bold text-base text-slate-100">{c.name}</h4>
+                      <span className={`text-[10px] font-mono-tech px-2 py-0.5 rounded border ${relationshipColors[c.relationship] || relationshipColors.General}`}>
+                        {c.relationship}
+                      </span>
+                      {c.is_blocked && (
+                        <span className="text-[10px] font-mono-tech px-2 py-0.5 rounded bg-rose-500 text-white font-bold">
+                          BLOCKED
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-mono-tech text-xs text-slate-400 flex items-center gap-3 mt-0.5">
+                      <span className="text-cyan-300">{c.phone}</span>
+                      {c.email && <span>{c.email}</span>}
+                    </div>
+                    {c.notes && <p className="font-rajdhani text-xs text-slate-400 mt-1">{c.notes}</p>}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => handleToggleBlock(c)}
+                    className={`hud-panel px-2.5 py-1 text-xs font-mono-tech transition-colors ${
+                      c.is_blocked ? 'text-emerald-400 border-emerald-500/40' : 'text-amber-400 border-amber-500/40'
+                    }`}
+                  >
+                    {c.is_blocked ? 'UNBLOCK' : 'BLOCK'}
+                  </button>
+
+                  <button
+                    onClick={() => handleDelete(c.id)}
+                    className="hud-panel p-2 text-rose-400 hover:bg-rose-500/20 border-rose-500/30"
+                    title="Delete contact"
+                  >
+                    <Icons.Trash className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
         </div>
       </div>
     </div>

@@ -5,199 +5,205 @@ const BASE_URL =
   import.meta.env.VITE_API_URL ||
   (import.meta.env.PROD ? '/api' : 'http://localhost:4000/api');
 
+async function requestJson<T = any>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${BASE_URL}${path}`, init);
+  const text = await res.text();
+  let data: any = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+
+  if (!res.ok) {
+    throw new Error(data?.error || `Request failed (${res.status}) for ${path}`);
+  }
+  return data as T;
+}
+
 // Health Check
-export async function checkHealth() {
-  const res = await fetch(`${BASE_URL}/health`);
-  return res.json();
+export function checkHealth() {
+  return requestJson('/health');
 }
 
 // ── Settings ───────────────────────────────────────────────────────────────
-export async function getSettings(): Promise<SystemSettings> {
-  const res = await fetch(`${BASE_URL}/settings`);
-  return res.json();
+export function getSettings(): Promise<SystemSettings> {
+  return requestJson<SystemSettings>('/settings');
 }
 
-export async function updateSettings(settings: Partial<SystemSettings>) {
-  const res = await fetch(`${BASE_URL}/settings`, {
+export function updateSettings(settings: Partial<SystemSettings>) {
+  return requestJson('/settings', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(settings),
   });
-  return res.json();
 }
 
-export async function testTelegram() {
-  const res = await fetch(`${BASE_URL}/settings/test-telegram`, { method: 'POST' });
-  return res.json();
+export function testTelegram() {
+  return requestJson('/settings/test-telegram', { method: 'POST' });
 }
 
 // ── Calls ──────────────────────────────────────────────────────────────────
-export async function getCalls(filters?: { urgency?: string; status?: string; search?: string }): Promise<CallRecord[]> {
+export function getCalls(filters?: { urgency?: string; status?: string; search?: string }): Promise<CallRecord[]> {
   const params = new URLSearchParams();
   if (filters?.urgency) params.append('urgency', filters.urgency);
   if (filters?.status) params.append('status', filters.status);
   if (filters?.search) params.append('search', filters.search);
-
-  const res = await fetch(`${BASE_URL}/calls?${params.toString()}`);
-  return res.json();
+  return requestJson<CallRecord[]>(`/calls?${params.toString()}`);
 }
 
-export async function getLiveCalls() {
-  const res = await fetch(`${BASE_URL}/calls/live`);
-  return res.json();
+export function getLiveCalls() {
+  return requestJson('/calls/live');
 }
 
-export async function getCallById(id: number): Promise<CallRecord> {
-  const res = await fetch(`${BASE_URL}/calls/${id}`);
-  return res.json();
+export function getProviderStatus() {
+  return requestJson('/calls/provider/status');
 }
 
-export async function simulateIncomingCall(data?: { fromNumber?: string; callerName?: string }) {
-  const res = await fetch(`${BASE_URL}/calls/simulate-incoming`, {
+export function getCallById(id: number): Promise<CallRecord> {
+  return requestJson<CallRecord>(`/calls/${id}`);
+}
+
+export function deleteCall(id: number) {
+  return requestJson(`/calls/${id}`, { method: 'DELETE' });
+}
+
+export function simulateIncomingCall(data?: { fromNumber?: string; callerName?: string }) {
+  return requestJson('/calls/simulate-incoming', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data || {}),
   });
-  return res.json();
 }
 
-export async function sendCallTurn(callId: number, text: string) {
-  const res = await fetch(`${BASE_URL}/calls/${callId}/turn`, {
+export function sendCallTurn(callId: number, text: string) {
+  return requestJson(`/calls/${callId}/turn`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text }),
   });
-  return res.json();
 }
 
-export async function endCall(callId: number) {
-  const res = await fetch(`${BASE_URL}/calls/${callId}/end`, {
+export function sendAudioCallTurn(callId: number, audioBase64: string, mimeType = 'audio/webm') {
+  return requestJson(`/calls/${callId}/audio-turn`, {
     method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ audioBase64, mimeType }),
   });
-  return res.json();
 }
 
-export async function transferCall(callId: number) {
-  const res = await fetch(`${BASE_URL}/calls/${callId}/transfer`, {
-    method: 'POST',
-  });
-  return res.json();
+export function endCall(callId: number) {
+  return requestJson(`/calls/${callId}/end`, { method: 'POST' });
+}
+
+export function transferCall(callId: number) {
+  return requestJson(`/calls/${callId}/transfer`, { method: 'POST' });
 }
 
 // ── Contacts ───────────────────────────────────────────────────────────────
-export async function getContacts(): Promise<Contact[]> {
-  const res = await fetch(`${BASE_URL}/contacts`);
-  return res.json();
+export function getContacts(): Promise<Contact[]> {
+  return requestJson<Contact[]>('/contacts');
 }
 
-export async function createContact(data: Partial<Contact>) {
-  const res = await fetch(`${BASE_URL}/contacts`, {
+export function createContact(data: Partial<Contact>) {
+  return requestJson('/contacts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  return res.json();
 }
 
-export async function updateContact(id: number, data: Partial<Contact>) {
-  const res = await fetch(`${BASE_URL}/contacts/${id}`, {
+export function updateContact(id: number, data: Partial<Contact>) {
+  return requestJson(`/contacts/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  return res.json();
 }
 
-export async function deleteContact(id: number) {
-  const res = await fetch(`${BASE_URL}/contacts/${id}`, { method: 'DELETE' });
-  return res.json();
+export function deleteContact(id: number) {
+  return requestJson(`/contacts/${id}`, { method: 'DELETE' });
 }
 
 // ── Notifications ──────────────────────────────────────────────────────────
-export async function getNotifications(): Promise<AppNotification[]> {
-  const res = await fetch(`${BASE_URL}/notifications`);
-  return res.json();
+export function getNotifications(): Promise<AppNotification[]> {
+  return requestJson<AppNotification[]>('/notifications');
 }
 
-export async function markNotificationRead(id: number) {
-  const res = await fetch(`${BASE_URL}/notifications/${id}/read`, { method: 'PUT' });
-  return res.json();
+export function markNotificationRead(id: number) {
+  return requestJson(`/notifications/${id}/read`, { method: 'PUT' });
 }
 
-export async function markAllNotificationsRead() {
-  const res = await fetch(`${BASE_URL}/notifications/read-all`, { method: 'PUT' });
-  return res.json();
+export function markAllNotificationsRead() {
+  return requestJson('/notifications/read-all', { method: 'PUT' });
 }
 
-export async function deleteNotification(id: number) {
-  const res = await fetch(`${BASE_URL}/notifications/${id}`, { method: 'DELETE' });
-  return res.json();
+export function deleteNotification(id: number) {
+  return requestJson(`/notifications/${id}`, { method: 'DELETE' });
 }
 
 // ── Memory ─────────────────────────────────────────────────────────────────
-export async function getMemories(): Promise<MemoryItem[]> {
-  const res = await fetch(`${BASE_URL}/memory`);
-  return res.json();
+export function getMemories(): Promise<MemoryItem[]> {
+  return requestJson<MemoryItem[]>('/memory');
 }
 
-export async function createMemory(data: Partial<MemoryItem>) {
-  const res = await fetch(`${BASE_URL}/memory`, {
+export function createMemory(data: Partial<MemoryItem>) {
+  return requestJson('/memory', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  return res.json();
 }
 
-export async function deleteMemory(id: number) {
-  const res = await fetch(`${BASE_URL}/memory/${id}`, { method: 'DELETE' });
-  return res.json();
+export function deleteMemory(id: number) {
+  return requestJson(`/memory/${id}`, { method: 'DELETE' });
 }
 
 // ── Tasks & Reminders ──────────────────────────────────────────────────────
-export async function getTasks(): Promise<TaskItem[]> {
-  const res = await fetch(`${BASE_URL}/tasks`);
-  return res.json();
+export function getTasks(): Promise<TaskItem[]> {
+  return requestJson<TaskItem[]>('/tasks');
 }
 
-export async function createTask(data: Partial<TaskItem>) {
-  const res = await fetch(`${BASE_URL}/tasks`, {
+export function createTask(data: Partial<TaskItem>) {
+  return requestJson('/tasks', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  return res.json();
 }
 
-export async function updateTask(id: number, data: Partial<TaskItem>) {
-  const res = await fetch(`${BASE_URL}/tasks/${id}`, {
+export function updateTask(id: number, data: Partial<TaskItem>) {
+  return requestJson(`/tasks/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  return res.json();
 }
 
-export async function deleteTask(id: number) {
-  const res = await fetch(`${BASE_URL}/tasks/${id}`, { method: 'DELETE' });
-  return res.json();
+export function deleteTask(id: number) {
+  return requestJson(`/tasks/${id}`, { method: 'DELETE' });
 }
 
-export async function getReminders(): Promise<ReminderItem[]> {
-  const res = await fetch(`${BASE_URL}/reminders`);
-  return res.json();
+export function getReminders(): Promise<ReminderItem[]> {
+  return requestJson<ReminderItem[]>('/reminders');
 }
 
-export async function createReminder(data: Partial<ReminderItem>) {
-  const res = await fetch(`${BASE_URL}/reminders`, {
+export function createReminder(data: Partial<ReminderItem>) {
+  return requestJson('/reminders', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  return res.json();
 }
 
-export async function deleteReminder(id: number) {
-  const res = await fetch(`${BASE_URL}/reminders/${id}`, { method: 'DELETE' });
-  return res.json();
+export function updateReminder(id: number, data: Partial<ReminderItem>) {
+  return requestJson(`/reminders/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+}
+
+export function deleteReminder(id: number) {
+  return requestJson(`/reminders/${id}`, { method: 'DELETE' });
 }

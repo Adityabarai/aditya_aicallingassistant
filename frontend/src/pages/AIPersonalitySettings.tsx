@@ -76,7 +76,7 @@ export default function AIPersonalitySettings() {
                 rows={3}
                 value={
                   settings.introduction_greeting ||
-                  "Namaste! Aapne Aditya ko call kiya hai. Aditya abhi available nahi hain, main unka AI Calling Assistant baat kar raha hoon. Batayiye, main aapka kya message Aditya tak pahuncha doon?"
+                  'Hello! Namaste! Aapne Aditya ko call kiya hai. Aditya filhaal available nahi hain, lekin main unka personal AI Calling Assistant hoon.\n\nBatayiye, aap kaun bol rahe hain aur kis silsile mein call kiya hai? Main aapka message Aditya tak pahuncha dunga. Dhanyavaad!'
                 }
                 onChange={(e) => setSettings({ ...settings, introduction_greeting: e.target.value })}
                 className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-white text-sm leading-relaxed focus:outline-none focus:border-cyan-400"

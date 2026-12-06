@@ -14,17 +14,21 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
   const [isEditingPhone, setIsEditingPhone] = useState(false);
   const [phoneInput, setPhoneInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [apiError, setApiError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
   const loadData = () => {
     Promise.all([getSettings(), getCalls(), getLiveCalls()])
       .then(([s, c, l]) => {
+        setApiError(null);
         setSettings(s);
         if (s?.owner_phone_number) setPhoneInput(s.owner_phone_number);
         if (Array.isArray(c)) setCalls(c);
         if (Array.isArray(l)) setLiveCalls(l);
       })
-      .catch(() => {});
+      .catch((err) => {
+        setApiError(err?.message || 'Unable to reach backend API');
+      });
   };
 
   useEffect(() => {
@@ -93,12 +97,21 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
         <button
           onClick={handleSimulateCall}
           disabled={loading}
-          className="px-4 py-2.5 rounded-lg font-semibold text-sm bg-cyan-500 hover:bg-cyan-400 text-black transition-all shadow flex items-center justify-center gap-2"
+          className="px-4 py-2.5 rounded-lg font-semibold text-sm bg-cyan-500 hover:bg-cyan-400 text-black transition-all shadow flex items-center justify-center gap-2 disabled:opacity-50"
         >
           <Icons.Phone className="w-4 h-4" />
-          <span>Test Incoming Call (Simulate)</span>
+          <span>{loading ? 'Starting...' : 'Test Incoming Call (Simulate)'}</span>
         </button>
       </div>
+
+      {apiError && (
+        <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs flex items-center justify-between gap-3">
+          <span>⚠️ Backend connection error: {apiError}</span>
+          <button onClick={loadData} className="px-2.5 py-1 rounded bg-rose-500/30 hover:bg-rose-500/50 text-white font-semibold">
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* PRIMARY CARD: Aditya's Registered Phone Number */}
       <div className="p-5 rounded-xl bg-slate-900 border border-cyan-500/30 shadow-sm space-y-3">
@@ -166,8 +179,8 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
           <p>
             <strong>Kaise kaam karta hai:</strong> Jab koi is number par call karega aur aap (Aditya) available nahi honge, to AI call answer karke bolega:
           </p>
-          <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-cyan-300 italic">
-            "{settings?.introduction_greeting || 'Namaste! Aapne Aditya ko call kiya hai. Aditya abhi available nahi hain, main unka AI Calling Assistant baat kar raha hoon. Batayiye, main aapka kya message Aditya tak pahuncha doon?'}"
+          <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-cyan-300 italic whitespace-pre-line">
+            "{settings?.introduction_greeting || 'Hello! Namaste! Aapne Aditya ko call kiya hai. Aditya filhaal available nahi hain, lekin main unka personal AI Calling Assistant hoon.\n\nBatayiye, aap kaun bol rahe hain aur kis silsile mein call kiya hai? Main aapka message Aditya tak pahuncha dunga. Dhanyavaad!'}"
           </div>
         </div>
       </div>

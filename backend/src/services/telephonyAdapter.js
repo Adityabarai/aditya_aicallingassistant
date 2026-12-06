@@ -1,6 +1,8 @@
-// Telephony & Call Session Manager for Aditya AI Call Assistant
-// Provider-free architecture: works with Google Web Speech, Gemini Audio, & Android Webhooks
+// Provider-Independent Telephony Adapter for JARVIS (Aditya AI Call Assistant)
+// Supports Google Web Speech / Gemini Audio, Android Missed-Call Webhooks,
+// and optional Exotel / SIP Trunking when carrier credentials are configured.
 import {
+  DEFAULT_INTRODUCTION,
   findContactByPhone,
   getAllSettings,
   createCall,
@@ -18,6 +20,25 @@ export class TelephonyAdapter {
     return findContactByPhone(phone);
   }
 
+  async getProviderStatus() {
+    const settings = await getAllSettings();
+    const exotelConfigured = Boolean(
+      (settings.exotel_api_key || process.env.EXOTEL_API_KEY) &&
+      (settings.exotel_api_token || process.env.EXOTEL_API_TOKEN) &&
+      (settings.exotel_caller_id || process.env.EXOTEL_CALLER_ID)
+    );
+    const sipConfigured = Boolean(settings.sip_server && settings.sip_username);
+
+    return {
+      googleGemini: Boolean(process.env.GEMINI_API_KEY),
+      webSpeech: true,
+      androidWebhook: true,
+      exotelConfigured,
+      sipConfigured,
+      activeProvider: exotelConfigured ? 'exotel' : sipConfigured ? 'sip' : 'google-web-android',
+    };
+  }
+
   async getAvailabilityStatus() {
     const map = await getAllSettings();
     return {
@@ -25,17 +46,15 @@ export class TelephonyAdapter {
       autoAnswer: map.auto_answer_enabled === 'true',
       delaySeconds: parseInt(map.auto_answer_delay_seconds || '5', 10),
       ownerName: map.owner_name || 'Aditya',
-      ownerPhone: map.owner_phone_number || '+91 9876543210',
-      forwardingNumber: map.forwarding_number || map.owner_phone_number || '+91 9876543210',
+      ownerPhone: map.owner_phone_number || '+91 9696747984',
+      forwardingNumber: map.forwarding_number || map.owner_phone_number || '+91 9696747984',
       workingHoursStart: map.working_hours_start || '09:30',
       workingHoursEnd: map.working_hours_end || '19:00',
-      greeting:
-        map.introduction_greeting ||
-        'Namaste! Aapne Aditya ko call kiya hai. Aditya abhi available nahi hain, main unka AI Calling Assistant baat kar raha hoon. Batayiye, main aapka kya message Aditya tak pahuncha doon?',
+      greeting: map.introduction_greeting || DEFAULT_INTRODUCTION,
     };
   }
 
-  async processIncomingCall({ callSid, fromNumber, toNumber, provider = 'web' }) {
+  async processIncomingCall({ callSid, fromNumber, toNumber, callerName: explicitName, provider = 'web' }) {
     const contact = await this.lookupContact(fromNumber);
     const availability = await this.getAvailabilityStatus();
 
@@ -54,7 +73,7 @@ export class TelephonyAdapter {
       };
     }
 
-    const callerName = contact ? contact.name : 'Unknown Caller';
+    const callerName = contact ? contact.name : explicitName || 'Unknown Caller';
     const effectiveSid = callSid || `CALL_${Date.now()}`;
     const initialDialogue = [
       {
@@ -96,6 +115,9 @@ export class TelephonyAdapter {
       action: 'answer',
       callId: created.id,
       callSid: effectiveSid,
+      callerName,
+      knownContact: Boolean(contact),
+      relationship: contact?.relationship || null,
       greeting: availability.greeting,
       mode: availability.mode,
       autoAnswerDelay: availability.delaySeconds,
@@ -118,11 +140,37 @@ export class TelephonyAdapter {
     });
   }
 
-  async transferCall(_callSid, targetNumber) {
-    return {
-      success: false,
-      message: `Live PSTN carrier transfer is disabled in free Google-only mode. Please call ${targetNumber} back directly from your phone.`,
-    };
+  async transferCall(callSid, targetNumber) {
+    const settings = await getAllSettings();
+    const exotelKey = settings.exotel_api_key || process.env.EXOTEL_API_KEY;
+    const exotelToken = settings.exotel_api_token || process.env.EXOTEL_API_TOKEN;
+    const exotelSid = process.env.EXOTEL_API_SID;
+    const exotelSubdomain = settings.exotel_subdomain || 'api.exotel.com';
+
+    if (!exotelKey || !exotelToken || !exotelSid) {
+      return {
+        success: false,
+        message: `Live carrier transfer requires configured Exotel/SIP carrier credentials. Call ${targetNumber} back directly or configure carrier credentials.`,
+      };
+    }
+
+    try {
+      const auth = Buffer.from(`${exotelKey}:${exotelToken}`).toString('base64');
+      const res = await fetch(`https://${exotelSubdomain}/v1/Accounts/${exotelSid}/Calls/${callSid}.json`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${auth}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({ From: targetNumber }),
+      });
+      if (!res.ok) {
+        return { success: false, message: `Exotel transfer failed: ${await res.text()}` };
+      }
+      return { success: true, message: `Call forwarding initiated to ${targetNumber} via Exotel.` };
+    } catch (err) {
+      return { success: false, message: `Exotel transfer error: ${err.message}` };
+    }
   }
 
   async terminateCall(callSid) {

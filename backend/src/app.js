@@ -13,6 +13,7 @@ import memoryRouter from './routes/memory.js';
 import tasksRouter from './routes/tasks.js';
 import remindersRouter from './routes/reminders.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { optionalApiAuth, rateLimiter } from './middleware/security.js';
 
 dotenv.config();
 
@@ -38,6 +39,8 @@ app.set('trust proxy', 1);
 app.use(cors({ origin: '*' }));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
+app.use('/api', rateLimiter({ windowMs: 60_000, max: 180 }));
+app.use('/api', optionalApiAuth);
 
 // Ensure Supabase settings are initialized on first serverless or server request
 app.use('/api', async (_req, _res, next) => {
@@ -51,10 +54,12 @@ app.get('/api/health', (_req, res) => {
     status: 'ok',
     service: 'Aditya AI Call Assistant Backend',
     timestamp: new Date().toISOString(),
-    version: '1.1.0',
+    version: '1.2.0',
     database: getDatabaseMode(),
     aiProvider: 'Google Gemini (Free Tier)',
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    authEnabled: Boolean(process.env.JARVIS_API_SECRET),
+    webhookSignatureEnabled: Boolean(process.env.WEBHOOK_SECRET),
     mode: 'Automatic Call Management',
   });
 });
