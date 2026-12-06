@@ -350,10 +350,10 @@ router.get('/exotel/greeting', async (req, res) => {
 
   res.setHeader('Content-Type', 'text/plain');
   if (result.action === 'reject') {
-    return res.status(200).send('Sorry, your call cannot be connected.');
+    return res.status(200).end('Sorry, your call cannot be connected.');
   }
   const spokenText = String(result.greeting || '').replace(/\s+/g, ' ').trim();
-  return res.status(200).send(spokenText);
+  return res.status(200).end(spokenText);
 });
 
 // 2. Exotel Passthru / Voicemail Recording Applet (GET or POST)
