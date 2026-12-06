@@ -124,8 +124,20 @@ export default function TelephonySettings() {
             <h3 className="text-sm font-semibold text-white">Live Webhook Endpoints</h3>
             <div className="space-y-2 text-xs">
               <div>
-                <span className="text-slate-400 block text-[11px]">Incoming Call Webhook (GET/POST):</span>
+                <span className="text-slate-400 block text-[11px]">Exotel Greeting Applet Dynamic URL (GET/HEAD text/plain):</span>
                 <code className="block p-2 rounded bg-slate-950 text-cyan-400 border border-slate-800 break-all select-all mt-0.5 font-mono">
+                  {origin}/api/calls/exotel/greeting
+                </code>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[11px]">Exotel Passthru / Voicemail Recording Webhook (GET/POST):</span>
+                <code className="block p-2 rounded bg-slate-950 text-cyan-400 border border-slate-800 break-all select-all mt-0.5 font-mono">
+                  {origin}/api/calls/exotel/passthru
+                </code>
+              </div>
+              <div>
+                <span className="text-slate-400 block text-[11px]">Generic Incoming Call Webhook (GET/POST JSON):</span>
+                <code className="block p-2 rounded bg-slate-950 text-slate-300 border border-slate-800 break-all select-all mt-0.5 font-mono">
                   {origin}/api/calls/webhook/incoming
                 </code>
               </div>
@@ -133,12 +145,6 @@ export default function TelephonySettings() {
                 <span className="text-slate-400 block text-[11px]">Android Missed-Call Webhook (POST JSON):</span>
                 <code className="block p-2 rounded bg-slate-950 text-emerald-400 border border-slate-800 break-all select-all mt-0.5 font-mono">
                   {origin}/api/calls/webhook/missed
-                </code>
-              </div>
-              <div>
-                <span className="text-slate-400 block text-[11px]">Gemini Audio Turn Endpoint (POST):</span>
-                <code className="block p-2 rounded bg-slate-950 text-slate-300 border border-slate-800 break-all select-all mt-0.5 font-mono">
-                  {origin}/api/calls/:id/audio-turn
                 </code>
               </div>
               <div>
