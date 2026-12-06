@@ -1,0 +1,14 @@
+{
+  "name": "aditya-ai-calling-assistant",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Aditya Personal AI Calling Assistant (Free Stack: Render + Supabase + Google Gemini API)",
+  "scripts": {
+    "build": "npm install --prefix frontend && npm run build --prefix frontend && npm install --prefix backend",
+    "start": "npm start --prefix backend",
+    "dev": "npm run dev --prefix backend"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
