@@ -269,6 +269,101 @@ async function handleIncomingWebhook(req, res) {
 router.get('/webhook/incoming', verifyWebhookSignature, handleIncomingWebhook);
 router.post('/webhook/incoming', verifyWebhookSignature, handleIncomingWebhook);
 
+// ── EXOTEL GREETING APPLET (HEAD + GET returning text/plain) ───────────────
+async function handleExotelGreeting(req, res) {
+  const payload = { ...(req.query || {}), ...(req.body || {}) };
+  const fromNumber = sanitizeString(payload.From || payload.CallFrom || 'Unknown', 30);
+  const toNumber = sanitizeString(payload.To || payload.CallTo || '', 30);
+  const callSid = sanitizeString(payload.CallSid || `EXO_${Date.now()}`, 80);
+
+  const availability = await telephonyAdapter.getAvailabilityStatus();
+
+  if (req.method === 'HEAD') {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    return res.status(200).end();
+  }
+
+  const result = await telephonyAdapter.processIncomingCall({
+    callSid,
+    fromNumber,
+    toNumber,
+    provider: 'exotel',
+  });
+
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  if (result.action === 'reject') {
+    return res.send('Sorry, this number is blocked.');
+  }
+  return res.send(result.greeting || availability.greeting);
+}
+
+router.head('/webhook/exotel-greeting', verifyWebhookSignature, handleExotelGreeting);
+router.get('/webhook/exotel-greeting', verifyWebhookSignature, handleExotelGreeting);
+
+// ── EXOTEL PASSTHRU APPLET (Captures RecordingUrl -> Gemini Transcription) ─
+async function handleExotelPassthru(req, res) {
+  const payload = { ...(req.query || {}), ...(req.body || {}) };
+  const callSid = sanitizeString(payload.CallSid || `EXO_${Date.now()}`, 80);
+  const fromNumber = sanitizeString(payload.From || payload.CallFrom || 'Unknown', 30);
+  const toNumber = sanitizeString(payload.To || payload.CallTo || '', 30);
+  const recordingUrl = sanitizeString(payload.RecordingUrl || '', 500);
+  const digits = sanitizeString(payload.digits || payload.Digits || '', 20).replace(/"/g, '');
+
+  let callRecord = await getCallBySid(callSid);
+  if (!callRecord) {
+    const initRes = await telephonyAdapter.processIncomingCall({
+      callSid,
+      fromNumber,
+      toNumber,
+      provider: 'exotel',
+    });
+    if (initRes.callId) {
+      callRecord = await getCallById(initRes.callId);
+    }
+  }
+
+  if (callRecord && recordingUrl) {
+    try {
+      const headers = {};
+      const exoKey = process.env.EXOTEL_API_KEY;
+      const exoToken = process.env.EXOTEL_API_TOKEN;
+      if (exoKey && exoToken) {
+        headers.Authorization = `Basic ${Buffer.from(`${exoKey}:${exoToken}`).toString('base64')}`;
+      }
+      const audioRes = await fetch(recordingUrl, { headers });
+      if (audioRes.ok) {
+        const buf = Buffer.from(await audioRes.arrayBuffer());
+        const base64 = buf.toString('base64');
+        const mimeType = recordingUrl.toLowerCase().endsWith('.wav') ? 'audio/wav' : 'audio/mp3';
+        const history = Array.isArray(callRecord.transcript) ? callRecord.transcript : [];
+        const { transcriptText, replyText } = await processAudioTurnWithGemini(
+          { callerPhone: callRecord.from_number, callerName: callRecord.caller_name },
+          history,
+          base64,
+          mimeType
+        );
+        await appendTurnAndNotify(callRecord, transcriptText, replyText);
+        callRecord = await getCallById(callRecord.id);
+      }
+    } catch (err) {
+      console.error('Exotel recording fetch/transcribe failed:', err.message);
+    }
+  } else if (callRecord && digits) {
+    await appendTurnAndNotify(callRecord, `Pressed keypad digits: ${digits}`, 'Noted.');
+    callRecord = await getCallById(callRecord.id);
+  }
+
+  if (callRecord) {
+    await finalizeAndSummarizeCall(callRecord);
+  }
+
+  // Empty 200 OK instructs Exotel Sync Passthru to proceed to next applet
+  return res.status(200).send('');
+}
+
+router.get('/webhook/exotel-passthru', verifyWebhookSignature, handleExotelPassthru);
+router.post('/webhook/exotel-passthru', verifyWebhookSignature, handleExotelPassthru);
+
 router.post('/webhook/status', verifyWebhookSignature, async (req, res) => {
   const { CallSid, Status, CallStatus, CallDuration } = { ...(req.query || {}), ...(req.body || {}) };
   const effectiveStatus = sanitizeString(CallStatus || Status || 'completed', 30);
