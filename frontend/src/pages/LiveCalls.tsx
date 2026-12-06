@@ -32,8 +32,8 @@ export default function LiveCalls() {
           const current = live[0];
           setActiveCall(current);
           if (current.dialogue) setTranscript(current.dialogue);
-        } else if (activeCall?.status === 'in-progress') {
-          setActiveCall(null);
+        } else {
+          setActiveCall((prev: any) => (prev?.status === 'in-progress' ? null : prev));
         }
       } catch (err) {
         console.error(err);
@@ -41,9 +41,9 @@ export default function LiveCalls() {
     };
 
     poll();
-    const interval = setInterval(poll, 2000);
+    const interval = setInterval(poll, 3000);
     return () => clearInterval(interval);
-  }, [activeCall]);
+  }, []);
 
   // Duration counter
   useEffect(() => {

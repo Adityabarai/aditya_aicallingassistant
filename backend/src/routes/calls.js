@@ -115,8 +115,9 @@ router.get('/', async (req, res) => {
 });
 
 // ── GET /api/calls/live (Active in-progress calls) ──────────────────────────
-router.get('/live', (_req, res) => {
-  res.json(telephonyAdapter.getLiveCalls());
+router.get('/live', async (_req, res) => {
+  const live = await telephonyAdapter.getLiveCalls();
+  res.json(live);
 });
 
 // ── GET /api/calls/:id ─────────────────────────────────────────────────────

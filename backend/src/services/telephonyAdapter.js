@@ -4,6 +4,7 @@ import {
   findContactByPhone,
   getAllSettings,
   createCall,
+  listCalls,
   updateCallById,
   updateCallBySid,
 } from '../database/db.js';
@@ -141,8 +142,21 @@ export class TelephonyAdapter {
     return { success: false, message: 'Call session not found' };
   }
 
-  getLiveCalls() {
-    return Array.from(this.activeCalls.values());
+  async getLiveCalls() {
+    if (this.activeCalls.size > 0) {
+      return Array.from(this.activeCalls.values());
+    }
+    const rows = await listCalls({ status: 'in-progress', limit: 10 });
+    return (rows || []).map((c) => ({
+      callId: c.id,
+      callSid: c.call_sid,
+      fromNumber: c.from_number,
+      toNumber: c.to_number,
+      callerName: c.caller_name || 'Unknown Caller',
+      status: c.status,
+      mode: c.mode_at_time,
+      dialogue: c.transcript || [],
+    }));
   }
 }
 
